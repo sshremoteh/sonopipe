@@ -21,6 +21,7 @@ from PySide6.QtCore import (
     QSettings,
     QRectF,
     QSize,
+    QPoint,
     QPropertyAnimation,
     QEasingCurve,
     QVariantAnimation,
@@ -58,7 +59,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QTabWidget,
     QScrollArea,
-    QGraphicsOpacityEffect,
 )
 
 from sonopipe.adb.manager import AdbManager
@@ -178,7 +178,7 @@ class MinimalLedMeter(QWidget):
             self._r_hold = max(0.0, self._r_hold - decay)
             changed = True
 
-        if changed or self._l_rms > 0 or self._r_rms > 0:
+        if changed:
             self.update()
 
     def paintEvent(self, event):
@@ -297,17 +297,16 @@ class MainWindow(QMainWindow):
         self.status_dot = QLabel("●")
         self.status_dot.setFont(QFont("sans-serif", 12))
         self.status_dot.setStyleSheet(f"color: {c['muted']};")
-        self._dot_opacity = QGraphicsOpacityEffect(self.status_dot)
-        self._dot_opacity.setOpacity(1.0)
-        self.status_dot.setGraphicsEffect(self._dot_opacity)
         self._pulse_anim = QVariantAnimation(self)
-        self._pulse_anim.setDuration(1100)
-        self._pulse_anim.setStartValue(1.0)
-        self._pulse_anim.setKeyValueAt(0.5, 0.30)
-        self._pulse_anim.setEndValue(1.0)
+        self._pulse_anim.setDuration(1200)
+        self._pulse_anim.setStartValue(QColor(c["success"]))
+        self._pulse_anim.setKeyValueAt(0.5, QColor("#065F46"))
+        self._pulse_anim.setEndValue(QColor(c["success"]))
         self._pulse_anim.setLoopCount(-1)
         self._pulse_anim.setEasingCurve(QEasingCurve.InOutSine)
-        self._pulse_anim.valueChanged.connect(lambda v: self._dot_opacity.setOpacity(float(v)))
+        self._pulse_anim.valueChanged.connect(
+            lambda col: self.status_dot.setStyleSheet(f"color: {col.name()};")
+        )
         top_bar.addWidget(self.status_dot)
 
         app_title = QLabel("Sonopipe")
@@ -348,6 +347,7 @@ class MainWindow(QMainWindow):
 
         # ================= TAB 1: AUDIO =================
         audio_tab = QWidget()
+        audio_tab.setStyleSheet(f"background-color: {c['surface']};")
         audio_l = QVBoxLayout(audio_tab)
         audio_l.setContentsMargins(0, 6, 0, 0)
         audio_l.setSpacing(14)
@@ -459,15 +459,12 @@ class MainWindow(QMainWindow):
 
         audio_l.addWidget(mode_frame)
 
-        # Audio Deck Card (with fade effect on mode change)
+        # Audio Deck Card
         self.deck_card = QFrame()
         self.deck_card.setStyleSheet(
             f"background-color: {c['surface_container']}; "
             f"border: 1px solid {c['outline_variant']}; border-radius: 18px;"
         )
-        self._deck_opacity = QGraphicsOpacityEffect(self.deck_card)
-        self._deck_opacity.setOpacity(1.0)
-        self.deck_card.setGraphicsEffect(self._deck_opacity)
 
         self.deck_layout = QVBoxLayout(self.deck_card)
         self.deck_layout.setContentsMargins(18, 16, 18, 16)
@@ -618,6 +615,7 @@ class MainWindow(QMainWindow):
 
         # ================= TAB 2: CONNECTION =================
         conn_tab = QWidget()
+        conn_tab.setStyleSheet(f"background-color: {c['surface']};")
         conn_l = QVBoxLayout(conn_tab)
         conn_l.setContentsMargins(0, 6, 0, 0)
         conn_l.setSpacing(12)
@@ -737,7 +735,11 @@ class MainWindow(QMainWindow):
 
         saved_scroll = QScrollArea()
         saved_scroll.setWidgetResizable(True)
+        saved_scroll.setFrameShape(QFrame.NoFrame)
+        saved_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        saved_scroll.viewport().setStyleSheet("background: transparent;")
         self.saved_tab_container = QWidget()
+        self.saved_tab_container.setStyleSheet("background: transparent;")
         self.saved_tab_layout = QVBoxLayout(self.saved_tab_container)
         self.saved_tab_layout.setContentsMargins(0, 0, 4, 0)
         self.saved_tab_layout.setSpacing(8)
@@ -748,6 +750,7 @@ class MainWindow(QMainWindow):
 
         # ================= TAB 3: SETTINGS =================
         settings_tab = QWidget()
+        settings_tab.setStyleSheet(f"background-color: {c['surface']};")
         st_l = QVBoxLayout(settings_tab)
         st_l.setContentsMargins(0, 6, 0, 0)
         st_l.setSpacing(14)
@@ -841,23 +844,23 @@ class MainWindow(QMainWindow):
         w = self.main_tabs.widget(index)
         if w is None:
             return
-        eff = w.graphicsEffect()
-        if not isinstance(eff, QGraphicsOpacityEffect):
-            eff = QGraphicsOpacityEffect(w)
-            w.setGraphicsEffect(eff)
-        anim = QPropertyAnimation(eff, b"opacity", self)
-        anim.setDuration(180)
-        anim.setStartValue(0.25)
-        anim.setEndValue(1.0)
+        end_pos = w.pos()
+        start_pos = QPoint(end_pos.x(), end_pos.y() + 8)
+        anim = QPropertyAnimation(w, b"pos", self)
+        anim.setDuration(130)
+        anim.setStartValue(start_pos)
+        anim.setEndValue(end_pos)
         anim.setEasingCurve(QEasingCurve.OutCubic)
         anim.start(QPropertyAnimation.DeleteWhenStopped)
         self._tab_anim = anim
 
     def _animate_deck(self):
-        anim = QPropertyAnimation(self._deck_opacity, b"opacity", self)
-        anim.setDuration(160)
-        anim.setStartValue(0.35)
-        anim.setEndValue(1.0)
+        end_pos = self.deck_card.pos()
+        start_pos = QPoint(end_pos.x(), end_pos.y() + 6)
+        anim = QPropertyAnimation(self.deck_card, b"pos", self)
+        anim.setDuration(120)
+        anim.setStartValue(start_pos)
+        anim.setEndValue(end_pos)
         anim.setEasingCurve(QEasingCurve.OutCubic)
         anim.start(QPropertyAnimation.DeleteWhenStopped)
         self._deck_anim = anim
@@ -1449,7 +1452,6 @@ class MainWindow(QMainWindow):
 
         c = STUDIO
         self._pulse_anim.stop()
-        self._dot_opacity.setOpacity(1.0)
         self.btn_toggle.setIcon(svg_icon("play", c["on_primary"], 18))
         self.btn_toggle.setStyleSheet(
             f"QPushButton {{ background-color: {c['primary']}; color: {c['on_primary']}; "
