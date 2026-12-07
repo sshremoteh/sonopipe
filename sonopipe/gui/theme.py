@@ -1,57 +1,61 @@
 """
-Material Design 3 (MD3) tonal color tokens and shared QSS helpers for Sonopipe.
+Obsidian Studio design tokens and shared QSS helpers for Sonopipe.
+High-contrast dark surfaces, crisp 1px borders, zero clutter.
 """
 
 from __future__ import annotations
 
-MD3 = {
-    # Surfaces (tonal elevation instead of heavy shadows)
-    "surface": "#111318",
-    "surface_dim": "#0D0F14",
-    "surface_container_low": "#191C22",
-    "surface_container": "#1D2026",
-    "surface_container_high": "#272A31",
-    "surface_container_highest": "#32353D",
+STUDIO = {
+    # Surfaces
+    "surface": "#09090B",
+    "surface_dim": "#070709",
+    "surface_container_low": "#101216",
+    "surface_container": "#14171D",
+    "surface_container_high": "#1C2028",
+    "surface_container_highest": "#262B36",
 
     # Content
-    "on_surface": "#E3E2E9",
-    "on_surface_variant": "#C4C6D0",
-    "muted": "#8E9099",
+    "on_surface": "#F4F4F5",
+    "on_surface_variant": "#A1A1AA",
+    "muted": "#71717A",
 
-    # Outlines
-    "outline": "#8E9099",
-    "outline_variant": "#3D414A",
+    # Borders
+    "outline": "#3F3F46",
+    "outline_variant": "#27272A",
 
-    # Primary (Ocean Sky MD3 tonal family)
-    "primary": "#8CD0FF",
-    "on_primary": "#00344D",
-    "primary_container": "#004C6E",
-    "on_primary_container": "#C7E7FF",
+    # Primary accent (Crisp Sky/Cyan)
+    "primary": "#0EA5E9",
+    "on_primary": "#FFFFFF",
+    "primary_container": "#0C4A6E",
+    "on_primary_container": "#BAE6FD",
 
     # Secondary
-    "secondary": "#B6C9D8",
-    "secondary_container": "#374955",
-    "on_secondary_container": "#D2E5F4",
+    "secondary": "#A1A1AA",
+    "secondary_container": "#27272A",
+    "on_secondary_container": "#F4F4F5",
 
     # Semantic / Status
-    "success": "#7DD8A6",
-    "success_container": "#0D4D30",
-    "on_success_container": "#B7F3CE",
+    "success": "#10B981",
+    "success_container": "#064E3B",
+    "on_success_container": "#A7F3D0",
 
-    "warning": "#F5C469",
-    "error": "#FFB4AB",
-    "error_container": "#93000A",
-    "on_error_container": "#FFDAD6",
+    "warning": "#F59E0B",
+    "error": "#EF4444",
+    "error_container": "#7F1D1D",
+    "on_error_container": "#FECACA",
 
     # Typography
-    "font_sans": '"Roboto", "Noto Sans", "Segoe UI", sans-serif',
+    "font_sans": '"Inter", "Noto Sans", "Segoe UI", sans-serif',
     "font_mono": '"JetBrains Mono", "Roboto Mono", "Fira Code", monospace',
 }
 
+# Backwards-compatible alias for existing dialog imports
+MD3 = STUDIO
 
-def md3_base_stylesheet() -> str:
-    """Shared MD3 dark-theme stylesheet for windows and dialogs."""
-    c = MD3
+
+def studio_base_stylesheet() -> str:
+    """Shared Obsidian Studio dark-theme stylesheet for windows and dialogs."""
+    c = STUDIO
     return f"""
         QMainWindow, QDialog {{
             background-color: {c['surface']};
@@ -66,11 +70,11 @@ def md3_base_stylesheet() -> str:
             color: {c['on_surface']};
         }}
         QLineEdit, QSpinBox, QComboBox {{
-            background-color: {c['surface_container_high']};
+            background-color: {c['surface_container_low']};
             color: {c['on_surface']};
             border: 1px solid {c['outline_variant']};
-            border-radius: 12px;
-            padding: 8px 12px;
+            border-radius: 8px;
+            padding: 7px 10px;
             font-size: 13px;
             selection-background-color: {c['primary_container']};
             selection-color: {c['on_primary_container']};
@@ -86,58 +90,35 @@ def md3_base_stylesheet() -> str:
             background-color: {c['surface_container_high']};
             color: {c['on_surface']};
             border: 1px solid {c['outline_variant']};
-            border-radius: 12px;
-            padding: 6px;
+            border-radius: 8px;
+            padding: 4px;
             selection-background-color: {c['primary_container']};
             selection-color: {c['on_primary_container']};
             outline: none;
         }}
         QTabWidget::pane {{
-            background-color: {c['surface_container']};
-            border: 1px solid {c['outline_variant']};
-            border-radius: 16px;
-            padding: 12px;
-            top: -1px;
+            background-color: {c['surface']};
+            border: none;
+            padding-top: 8px;
         }}
         QTabBar::tab {{
-            background-color: transparent;
+            background-color: {c['surface_container_low']};
             color: {c['on_surface_variant']};
-            padding: 10px 18px;
-            margin-right: 4px;
-            border-top-left-radius: 12px;
-            border-top-right-radius: 12px;
+            border: 1px solid {c['outline_variant']};
+            padding: 8px 16px;
+            margin-right: 6px;
+            border-radius: 8px;
             font-weight: 600;
             font-size: 12px;
         }}
         QTabBar::tab:hover {{
-            background-color: {c['surface_container_low']};
+            background-color: {c['surface_container_high']};
             color: {c['on_surface']};
         }}
         QTabBar::tab:selected {{
-            background-color: {c['secondary_container']};
-            color: {c['on_secondary_container']};
-        }}
-        QMenu {{
-            background-color: {c['surface_container_high']};
-            color: {c['on_surface']};
-            border: 1px solid {c['outline_variant']};
-            border-radius: 14px;
-            padding: 6px;
-        }}
-        QMenu::item {{
-            padding: 9px 16px;
-            border-radius: 10px;
-            font-size: 13px;
-            font-weight: 500;
-        }}
-        QMenu::item:selected {{
             background-color: {c['primary_container']};
             color: {c['on_primary_container']};
-        }}
-        QMenu::separator {{
-            height: 1px;
-            background: {c['outline_variant']};
-            margin: 6px 10px;
+            border-color: {c['primary']};
         }}
         QScrollArea {{
             border: none;
@@ -146,7 +127,7 @@ def md3_base_stylesheet() -> str:
         QScrollBar:vertical {{
             background: transparent;
             width: 6px;
-            margin: 4px 0;
+            margin: 2px 0;
         }}
         QScrollBar::handle:vertical {{
             background: {c['outline_variant']};
@@ -157,3 +138,6 @@ def md3_base_stylesheet() -> str:
             height: 0px;
         }}
     """
+
+
+md3_base_stylesheet = studio_base_stylesheet

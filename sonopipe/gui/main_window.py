@@ -43,6 +43,8 @@ from PySide6.QtWidgets import (
     QDialog,
     QSystemTrayIcon,
     QMenu,
+    QTabWidget,
+    QScrollArea,
 )
 
 from sonopipe.adb.manager import AdbManager
@@ -55,7 +57,7 @@ from sonopipe.stream.protocol import DEFAULT_PORT
 from sonopipe.mic.receiver import MicReceiver, DEFAULT_MIC_PORT
 from sonopipe.mic.tester import LocalMicTester
 from sonopipe.gui.settings_dialog import SettingsDialog
-from sonopipe.gui.theme import MD3, md3_base_stylesheet
+from sonopipe.gui.theme import STUDIO, MD3, studio_base_stylesheet
 from sonopipe.gui.wifi_dialog import (
     WifiConnectDialog,
     WifiConnectWorker,
@@ -205,7 +207,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Sonopipe — Audio & Mic over ADB")
-        self.setFixedSize(460, 610)
+        self.setMinimumSize(500, 560)
+        self.resize(540, 620)
 
         self.adb = AdbManager()
         self.streamer: Optional[AudioStreamer] = None
@@ -263,15 +266,15 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(250, self._auto_reconnect_saved_wifi)
 
     def _init_ui(self):
-        c = MD3
+        c = STUDIO
         container = QWidget(self)
         self.setCentralWidget(container)
 
         root_layout = QVBoxLayout(container)
-        root_layout.setContentsMargins(20, 18, 20, 18)
-        root_layout.setSpacing(14)
+        root_layout.setContentsMargins(18, 16, 18, 16)
+        root_layout.setSpacing(12)
 
-        # 1. MD3 TOP APP BAR: Status + Title + Wi-Fi Pill + MD3 Overflow Menu
+        # 1. TOP HEADER BAR: Status + Title + Active Connection Pill + Refresh
         top_bar = QHBoxLayout()
         top_bar.setContentsMargins(0, 0, 0, 0)
         top_bar.setSpacing(8)
@@ -282,121 +285,87 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.status_dot)
 
         app_title = QLabel("Sonopipe")
-        app_title.setFont(QFont("sans-serif", 16, QFont.Bold))
+        app_title.setFont(QFont("sans-serif", 15, QFont.Bold))
         app_title.setStyleSheet(f"color: {c['on_surface']}; letter-spacing: -0.3px;")
         top_bar.addWidget(app_title)
 
         ver_badge = QLabel("v1.5")
-        ver_badge.setFont(QFont("sans-serif", 9, QFont.Bold))
+        ver_badge.setFont(QFont("monospace", 9, QFont.Bold))
         ver_badge.setStyleSheet(
-            f"color: {c['on_secondary_container']}; background-color: {c['secondary_container']}; "
-            "padding: 2px 8px; border-radius: 10px;"
+            f"color: {c['on_surface_variant']}; background-color: {c['surface_container_high']}; "
+            f"border: 1px solid {c['outline_variant']}; padding: 2px 7px; border-radius: 6px;"
         )
         top_bar.addWidget(ver_badge)
 
         top_bar.addStretch()
 
-        self.btn_wifi_menu = QPushButton("📶  Wi-Fi")
-        self.btn_wifi_menu.setFixedHeight(34)
-        self.btn_wifi_menu.setToolTip("Manage & connect saved Wi-Fi devices")
-        self.btn_wifi_menu.setStyleSheet(
-            f"QPushButton {{ background-color: {c['primary_container']}; color: {c['on_primary_container']}; "
-            "border: none; border-radius: 17px; padding: 0 14px; font-weight: 700; font-size: 12px; }}"
-            f"QPushButton:hover {{ background-color: {c['primary']}; color: {c['on_primary']}; }}"
+        self.btn_refresh = QPushButton("↻ Refresh")
+        self.btn_refresh.setFixedHeight(30)
+        self.btn_refresh.setToolTip("Refresh connected ADB devices")
+        self.btn_refresh.setStyleSheet(
+            f"QPushButton {{ background-color: {c['surface_container']}; color: {c['on_surface_variant']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 8px; padding: 0 10px; font-size: 11px; font-weight: 600; }}"
+            f"QPushButton:hover {{ background-color: {c['surface_container_high']}; color: {c['on_surface']}; }}"
         )
-        self.btn_wifi_menu.clicked.connect(self._open_wifi_dialog)
-        top_bar.addWidget(self.btn_wifi_menu)
-
-        self.btn_menu = QPushButton("⋮")
-        self.btn_menu.setFixedSize(34, 34)
-        self.btn_menu.setToolTip("Menu")
-        self.btn_menu.setStyleSheet(
-            f"QPushButton {{ background-color: {c['surface_container_high']}; color: {c['on_surface']}; "
-            f"border: 1px solid {c['outline_variant']}; border-radius: 17px; font-size: 16px; font-weight: bold; }}"
-            f"QPushButton:hover {{ background-color: {c['surface_container_highest']}; }}"
-        )
-        self._build_md3_menu()
-        self.btn_menu.clicked.connect(self._show_md3_menu)
-        top_bar.addWidget(self.btn_menu)
+        self.btn_refresh.clicked.connect(lambda: self.refresh_devices())
+        top_bar.addWidget(self.btn_refresh)
 
         root_layout.addLayout(top_bar)
 
-        # 2. MD3 CARD: TARGET DEVICE + QUICK SAVED WI-FI CHIPS
+        # 2. MAIN NAVIGATION TABS (Audio | Connection | Settings)
+        self.main_tabs = QTabWidget()
+
+        # ================= TAB 1: AUDIO =================
+        audio_tab = QWidget()
+        audio_l = QVBoxLayout(audio_tab)
+        audio_l.setContentsMargins(0, 6, 0, 0)
+        audio_l.setSpacing(12)
+
+        # Device Quick-Switch Card
         dev_card = QFrame()
         dev_card.setStyleSheet(
             f"background-color: {c['surface_container']}; "
-            f"border: 1px solid {c['outline_variant']}; border-radius: 18px;"
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
         )
         dev_card_layout = QVBoxLayout(dev_card)
-        dev_card_layout.setContentsMargins(14, 12, 14, 12)
+        dev_card_layout.setContentsMargins(12, 10, 12, 10)
         dev_card_layout.setSpacing(8)
 
-        dev_layout = QHBoxLayout()
-        dev_layout.setSpacing(10)
-
-        phone_badge = QLabel("📱")
-        phone_badge.setFixedSize(36, 36)
-        phone_badge.setAlignment(Qt.AlignCenter)
-        phone_badge.setStyleSheet(
-            f"background-color: {c['surface_container_high']}; border-radius: 18px; font-size: 16px; border: none;"
-        )
-        dev_layout.addWidget(phone_badge)
-
-        dev_col = QVBoxLayout()
-        dev_col.setSpacing(2)
+        dev_row = QHBoxLayout()
+        dev_row.setSpacing(8)
 
         self.device_combo = QComboBox()
         self.device_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.device_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: transparent;
-                border: none;
-                color: {c['on_surface']};
-                font-weight: 700;
-                font-size: 13px;
-                padding: 0;
-            }}
-            QComboBox::drop-down {{ border: none; }}
-            QComboBox QAbstractItemView {{
-                background-color: {c['surface_container_high']};
-                color: {c['on_surface']};
-                selection-background-color: {c['primary_container']};
-                selection-color: {c['on_primary_container']};
-                border: 1px solid {c['outline_variant']};
-                border-radius: 12px;
-                padding: 6px;
-            }}
-        """)
-        dev_col.addWidget(self.device_combo)
+        self.device_combo.currentIndexChanged.connect(self._on_device_selection_changed)
+        dev_row.addWidget(self.device_combo, 1)
+
+        self.btn_use_usb = QPushButton("🔌 USB")
+        self.btn_use_usb.setFixedHeight(32)
+        self.btn_use_usb.setToolTip("Switch to wired USB connection")
+        self.btn_use_usb.setStyleSheet(
+            f"QPushButton {{ background-color: {c['surface_container_high']}; color: {c['on_surface']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 8px; padding: 0 10px; font-size: 11px; font-weight: 600; }}"
+            f"QPushButton:hover {{ border-color: {c['primary']}; color: {c['primary']}; }}"
+        )
+        self.btn_use_usb.clicked.connect(self._switch_to_usb_mode)
+        dev_row.addWidget(self.btn_use_usb)
+
+        self.btn_quick_find = QPushButton("📶 Wi-Fi")
+        self.btn_quick_find.setFixedHeight(32)
+        self.btn_quick_find.setToolTip("Auto-discover & connect over Wi-Fi (mDNS)")
+        self.btn_quick_find.setStyleSheet(
+            f"QPushButton {{ background-color: {c['primary_container']}; color: {c['on_primary_container']}; "
+            f"border: 1px solid {c['primary']}; border-radius: 8px; padding: 0 10px; font-size: 11px; font-weight: 700; }}"
+            f"QPushButton:hover {{ background-color: {c['primary']}; color: {c['on_primary']}; }}"
+        )
+        self.btn_quick_find.clicked.connect(self._auto_find_and_connect)
+        dev_row.addWidget(self.btn_quick_find)
+
+        dev_card_layout.addLayout(dev_row)
 
         self.lbl_device_status = QLabel("○ Scanning ADB devices...")
         self.lbl_device_status.setStyleSheet(f"color: {c['on_surface_variant']}; font-size: 11px; border: none;")
-        dev_col.addWidget(self.lbl_device_status)
-        dev_layout.addLayout(dev_col)
-
-        self.btn_quick_find = QPushButton("⚡ Auto")
-        self.btn_quick_find.setFixedHeight(32)
-        self.btn_quick_find.setToolTip("Auto-discover phone on Wi-Fi via mDNS and connect")
-        self.btn_quick_find.setStyleSheet(
-            f"QPushButton {{ background-color: {c['secondary_container']}; color: {c['on_secondary_container']}; "
-            "font-weight: 700; font-size: 11px; padding: 0 12px; border: none; border-radius: 16px; }}"
-            f"QPushButton:hover {{ background-color: {c['primary_container']}; color: {c['on_primary_container']}; }}"
-        )
-        self.btn_quick_find.clicked.connect(self._auto_find_and_connect)
-        dev_layout.addWidget(self.btn_quick_find)
-
-        self.btn_refresh = QPushButton("↻")
-        self.btn_refresh.setFixedSize(32, 32)
-        self.btn_refresh.setToolTip("Refresh connected ADB devices")
-        self.btn_refresh.setStyleSheet(
-            f"QPushButton {{ background-color: {c['surface_container_high']}; color: {c['on_surface_variant']}; "
-            f"border: 1px solid {c['outline_variant']}; border-radius: 16px; font-size: 14px; }}"
-            f"QPushButton:hover {{ background-color: {c['surface_container_highest']}; color: {c['on_surface']}; }}"
-        )
-        self.btn_refresh.clicked.connect(lambda: self.refresh_devices())
-        dev_layout.addWidget(self.btn_refresh)
-
-        dev_card_layout.addLayout(dev_layout)
+        dev_card_layout.addWidget(self.lbl_device_status)
 
         # Quick-connect chips row for remembered Wi-Fi devices
         self.quick_wifi_bar = QWidget()
@@ -407,13 +376,13 @@ class MainWindow(QMainWindow):
         self.quick_wifi_bar.setVisible(False)
         dev_card_layout.addWidget(self.quick_wifi_bar)
 
-        root_layout.addWidget(dev_card)
+        audio_l.addWidget(dev_card)
 
-        # 3. MD3 SEGMENTED MODE SELECTOR (Speaker / Mic / Headset)
+        # Segmented Mode Selector
         mode_frame = QFrame()
         mode_frame.setStyleSheet(
             f"background-color: {c['surface_container_low']}; "
-            f"border: 1px solid {c['outline_variant']}; border-radius: 20px;"
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
         )
         mode_layout = QHBoxLayout(mode_frame)
         mode_layout.setContentsMargins(4, 4, 4, 4)
@@ -436,13 +405,13 @@ class MainWindow(QMainWindow):
         self.btn_mode_mic.clicked.connect(lambda: self._set_mode(MODE_MIC))
         self.btn_mode_dup.clicked.connect(lambda: self._set_mode(MODE_DUPLEX))
 
-        root_layout.addWidget(mode_frame)
+        audio_l.addWidget(mode_frame)
 
-        # 4. MD3 CARD: AUDIO DECK (Unified Studio Slider & LED Levels)
+        # Audio Deck Card
         self.deck_card = QFrame()
         self.deck_card.setStyleSheet(
             f"background-color: {c['surface_container']}; "
-            f"border: 1px solid {c['outline_variant']}; border-radius: 18px;"
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
         )
         self.deck_layout = QVBoxLayout(self.deck_card)
         self.deck_layout.setContentsMargins(14, 14, 14, 14)
@@ -456,7 +425,7 @@ class MainWindow(QMainWindow):
 
         spk_header = QHBoxLayout()
         lbl_spk = QLabel("OUTPUT (PC → PHONE)")
-        lbl_spk.setStyleSheet("color: #64748B; font-size: 10px; font-weight: bold; letter-spacing: 0.5px;")
+        lbl_spk.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
         spk_header.addWidget(lbl_spk)
         spk_header.addStretch()
 
@@ -468,7 +437,7 @@ class MainWindow(QMainWindow):
 
         self.lbl_vol_val = QLabel("100%")
         self.lbl_vol_val.setFont(QFont("monospace", 10, QFont.Bold))
-        self.lbl_vol_val.setStyleSheet("color: #F8FAFC;")
+        self.lbl_vol_val.setStyleSheet(f"color: {c['on_surface']}; border: none;")
         spk_header.addWidget(self.lbl_vol_val)
         spk_l.addLayout(spk_header)
 
@@ -483,10 +452,9 @@ class MainWindow(QMainWindow):
 
         self.deck_layout.addWidget(self.spk_widget)
 
-        # Divider between Speaker and Mic (visible in Duplex mode)
         self.deck_divider = QFrame()
         self.deck_divider.setFrameShape(QFrame.HLine)
-        self.deck_divider.setStyleSheet("color: #1E2330; margin: 2px 0;")
+        self.deck_divider.setStyleSheet(f"color: {c['outline_variant']}; margin: 2px 0;")
         self.deck_layout.addWidget(self.deck_divider)
 
         # Microphone Block
@@ -497,7 +465,7 @@ class MainWindow(QMainWindow):
 
         mic_header = QHBoxLayout()
         lbl_mic = QLabel("INPUT (PHONE MIC → PC)")
-        lbl_mic.setStyleSheet("color: #64748B; font-size: 10px; font-weight: bold; letter-spacing: 0.5px;")
+        lbl_mic.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
         mic_header.addWidget(lbl_mic)
         mic_header.addStretch()
 
@@ -509,7 +477,7 @@ class MainWindow(QMainWindow):
 
         self.lbl_mic_gain = QLabel("100%")
         self.lbl_mic_gain.setFont(QFont("monospace", 10, QFont.Bold))
-        self.lbl_mic_gain.setStyleSheet("color: #F8FAFC;")
+        self.lbl_mic_gain.setStyleSheet(f"color: {c['on_surface']}; border: none;")
         mic_header.addWidget(self.lbl_mic_gain)
         mic_l.addLayout(mic_header)
 
@@ -522,13 +490,12 @@ class MainWindow(QMainWindow):
         self.mic_meter = MinimalLedMeter(is_stereo=False)
         mic_l.addWidget(self.mic_meter)
 
-        # Mic Tools Sub-Row (Gate & Local Test)
         mic_tools = QHBoxLayout()
         mic_tools.setContentsMargins(0, 4, 0, 0)
         mic_tools.setSpacing(8)
 
         lbl_gate = QLabel("Gate:")
-        lbl_gate.setStyleSheet("color: #64748B; font-size: 11px;")
+        lbl_gate.setStyleSheet(f"color: {c['muted']}; font-size: 11px; border: none;")
         mic_tools.addWidget(lbl_gate)
 
         self.combo_noise_gate = QComboBox()
@@ -536,7 +503,7 @@ class MainWindow(QMainWindow):
         self.combo_noise_gate.addItem("Low (-42 dB)", 0.008)
         self.combo_noise_gate.addItem("Med (-36 dB)", 0.016)
         self.combo_noise_gate.addItem("High (-24 dB)", 0.060)
-        self.combo_noise_gate.setStyleSheet("font-size: 11px; padding: 2px 6px;")
+        self.combo_noise_gate.setStyleSheet("font-size: 11px; padding: 3px 8px;")
         self.combo_noise_gate.currentIndexChanged.connect(self._on_noise_gate_changed)
         mic_tools.addWidget(self.combo_noise_gate)
 
@@ -544,120 +511,319 @@ class MainWindow(QMainWindow):
 
         self.btn_mic_test = QPushButton("🎧 Test Mic")
         self.btn_mic_test.setToolTip("Listen to your phone's microphone locally in PC headphones for 5 seconds")
-        self.btn_mic_test.setStyleSheet("background-color: #1E293B; color: #38BDF8; font-weight: bold; font-size: 11px; padding: 3px 8px;")
+        self.btn_mic_test.setStyleSheet(
+            f"background-color: {c['surface_container_high']}; color: {c['primary']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 6px; font-weight: bold; font-size: 11px; padding: 4px 10px;"
+        )
         self.btn_mic_test.clicked.connect(self._toggle_mic_test)
         mic_tools.addWidget(self.btn_mic_test)
 
         mic_l.addLayout(mic_tools)
-
         self.deck_layout.addWidget(self.mic_widget)
+        audio_l.addWidget(self.deck_card)
 
-        root_layout.addWidget(self.deck_card)
+        audio_l.addStretch()
 
-        # 5. MD3 HERO PILL BUTTON & STATUS
-        hero_box = QVBoxLayout()
-        hero_box.setSpacing(8)
-
-        c = MD3
+        # Hero Action Button
         self.btn_toggle = QPushButton("▶   START STREAMING")
-        self.btn_toggle.setFixedHeight(48)
-        self.btn_toggle.setFont(QFont("sans-serif", 13, QFont.Bold))
+        self.btn_toggle.setFixedHeight(44)
+        self.btn_toggle.setFont(QFont("sans-serif", 12, QFont.Bold))
         self.btn_toggle.setStyleSheet(
             f"QPushButton {{ background-color: {c['primary']}; color: {c['on_primary']}; "
-            "border-radius: 24px; border: none; letter-spacing: 0.4px; }}"
-            f"QPushButton:hover {{ background-color: {c['on_primary_container']}; }}"
+            "border-radius: 10px; border: none; letter-spacing: 0.4px; }}"
+            f"QPushButton:hover {{ background-color: #38BDF8; }}"
         )
         self.btn_toggle.clicked.connect(self.toggle_streaming)
-        hero_box.addWidget(self.btn_toggle)
+        audio_l.addWidget(self.btn_toggle)
 
-        # Live telemetry line (visible when streaming)
         self.lbl_telemetry = QLabel("Ready • Press Start Streaming")
         self.lbl_telemetry.setAlignment(Qt.AlignCenter)
         self.lbl_telemetry.setFont(QFont("monospace", 10))
         self.lbl_telemetry.setStyleSheet(f"color: {c['muted']};")
-        hero_box.addWidget(self.lbl_telemetry)
+        audio_l.addWidget(self.lbl_telemetry)
 
-        root_layout.addLayout(hero_box)
+        self.main_tabs.addTab(audio_tab, "🎧  Audio")
+
+        # ================= TAB 2: CONNECTION =================
+        conn_tab = QWidget()
+        conn_l = QVBoxLayout(conn_tab)
+        conn_l.setContentsMargins(0, 6, 0, 0)
+        conn_l.setSpacing(10)
+
+        # Wired USB Card
+        usb_card = QFrame()
+        usb_card.setStyleSheet(
+            f"background-color: {c['surface_container']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
+        )
+        usb_l = QVBoxLayout(usb_card)
+        usb_l.setContentsMargins(12, 10, 12, 10)
+        usb_l.setSpacing(8)
+
+        lbl_usb_hdr = QLabel("WIRED USB")
+        lbl_usb_hdr.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
+        usb_l.addWidget(lbl_usb_hdr)
+
+        usb_btns = QHBoxLayout()
+        usb_btns.setSpacing(8)
+
+        btn_usb_mode = QPushButton("🔗 Use USB")
+        btn_usb_mode.setFixedHeight(32)
+        btn_usb_mode.setStyleSheet(self._studio_btn_style())
+        btn_usb_mode.clicked.connect(self._switch_to_usb_mode)
+        usb_btns.addWidget(btn_usb_mode)
+
+        btn_usb_wifi = QPushButton("⚡ USB → Wi-Fi")
+        btn_usb_wifi.setFixedHeight(32)
+        btn_usb_wifi.setStyleSheet(self._studio_btn_style())
+        btn_usb_wifi.clicked.connect(self._auto_switch_usb_to_wifi)
+        usb_btns.addWidget(btn_usb_wifi)
+
+        btn_apk = QPushButton("📲 Install APK")
+        btn_apk.setFixedHeight(32)
+        btn_apk.setStyleSheet(
+            f"QPushButton {{ background-color: {c['primary_container']}; color: {c['on_primary_container']}; "
+            f"border: 1px solid {c['primary']}; border-radius: 8px; padding: 0 12px; font-size: 12px; font-weight: 600; }}"
+            f"QPushButton:hover {{ background-color: {c['primary']}; color: {c['on_primary']}; }}"
+        )
+        btn_apk.clicked.connect(self._on_install_apk_clicked)
+        usb_btns.addWidget(btn_apk)
+
+        usb_l.addLayout(usb_btns)
+        conn_l.addWidget(usb_card)
+
+        # Wi-Fi Direct / Pairing Card
+        wifi_card = QFrame()
+        wifi_card.setStyleSheet(
+            f"background-color: {c['surface_container']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
+        )
+        wf_l = QVBoxLayout(wifi_card)
+        wf_l.setContentsMargins(12, 10, 12, 10)
+        wf_l.setSpacing(8)
+
+        lbl_wf_hdr = QLabel("WIRELESS ADB (WI-FI)")
+        lbl_wf_hdr.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
+        wf_l.addWidget(lbl_wf_hdr)
+
+        wf_actions = QHBoxLayout()
+        wf_actions.setSpacing(8)
+
+        btn_wf_find = QPushButton("⚡ Auto-Find")
+        btn_wf_find.setFixedHeight(32)
+        btn_wf_find.setStyleSheet(self._studio_btn_style(accent=True))
+        btn_wf_find.clicked.connect(self._auto_find_and_connect)
+        wf_actions.addWidget(btn_wf_find)
+
+        btn_wf_qr = QPushButton("📷 QR Pair")
+        btn_wf_qr.setFixedHeight(32)
+        btn_wf_qr.setStyleSheet(self._studio_btn_style())
+        btn_wf_qr.clicked.connect(lambda: WirelessQrDialog(self.adb, parent=self).exec())
+        wf_actions.addWidget(btn_wf_qr)
+
+        btn_wf_code = QPushButton("🔑 6-Digit Code")
+        btn_wf_code.setFixedHeight(32)
+        btn_wf_code.setStyleSheet(self._studio_btn_style())
+        btn_wf_code.clicked.connect(
+            lambda: WirelessPairDialog(self.adb, default_ip=self.wifi_ip_input.text().strip(), parent=self).exec()
+        )
+        wf_actions.addWidget(btn_wf_code)
+        wf_l.addLayout(wf_actions)
+
+        manual_row = QHBoxLayout()
+        manual_row.setSpacing(6)
+        self.wifi_ip_input.setPlaceholderText("Phone IP (e.g. 192.168.1.50)")
+        manual_row.addWidget(self.wifi_ip_input, 1)
+        self.wifi_port_spin.setFixedWidth(86)
+        manual_row.addWidget(self.wifi_port_spin)
+        btn_wf_conn = QPushButton("Connect")
+        btn_wf_conn.setFixedHeight(34)
+        btn_wf_conn.setStyleSheet(
+            f"background-color: {c['primary']}; color: {c['on_primary']}; "
+            "border: none; border-radius: 8px; padding: 0 14px; font-size: 12px; font-weight: 700;"
+        )
+        btn_wf_conn.clicked.connect(self._connect_wireless_adb)
+        manual_row.addWidget(btn_wf_conn)
+        wf_l.addLayout(manual_row)
+
+        conn_l.addWidget(wifi_card)
+
+        # Remembered Wi-Fi Devices List
+        lbl_saved = QLabel("REMEMBERED WI-FI DEVICES")
+        lbl_saved.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px;")
+        conn_l.addWidget(lbl_saved)
+
+        saved_scroll = QScrollArea()
+        saved_scroll.setWidgetResizable(True)
+        self.saved_tab_container = QWidget()
+        self.saved_tab_layout = QVBoxLayout(self.saved_tab_container)
+        self.saved_tab_layout.setContentsMargins(0, 0, 4, 0)
+        self.saved_tab_layout.setSpacing(6)
+        saved_scroll.setWidget(self.saved_tab_container)
+        conn_l.addWidget(saved_scroll, 1)
+
+        self.main_tabs.addTab(conn_tab, "🔌  Connection")
+
+        # ================= TAB 3: SETTINGS =================
+        settings_tab = QWidget()
+        st_l = QVBoxLayout(settings_tab)
+        st_l.setContentsMargins(0, 6, 0, 0)
+        st_l.setSpacing(12)
+
+        aud_cfg_card = QFrame()
+        aud_cfg_card.setStyleSheet(
+            f"background-color: {c['surface_container']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
+        )
+        ac_l = QVBoxLayout(aud_cfg_card)
+        ac_l.setContentsMargins(14, 12, 14, 12)
+        ac_l.setSpacing(10)
+
+        lbl_src = QLabel("PC AUDIO CAPTURE SOURCE")
+        lbl_src.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
+        ac_l.addWidget(lbl_src)
+
+        self._populate_audio_sources()
+        ac_l.addWidget(self.source_combo)
+
+        lbl_lat = QLabel("LATENCY BUFFER PRESET")
+        lbl_lat.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
+        ac_l.addWidget(lbl_lat)
+
+        preset_row = QHBoxLayout()
+        preset_row.setSpacing(8)
+        self.btn_p10 = QPushButton("⚡ 10 ms (Low)")
+        self.btn_p20 = QPushButton("✓ 20 ms (Default)")
+        self.btn_p40 = QPushButton("🛡 40 ms (Safe)")
+        for b, frames in ((self.btn_p10, 480), (self.btn_p20, 960), (self.btn_p40, 1920)):
+            b.setCheckable(True)
+            b.setFixedHeight(32)
+            b.clicked.connect(lambda _, f=frames: self._set_latency_preset(f))
+            preset_row.addWidget(b)
+        self.btn_p20.setChecked(True)
+        ac_l.addLayout(preset_row)
+        st_l.addWidget(aud_cfg_card)
+
+        net_card = QFrame()
+        net_card.setStyleSheet(
+            f"background-color: {c['surface_container']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 10px;"
+        )
+        nc_l = QVBoxLayout(net_card)
+        nc_l.setContentsMargins(14, 12, 14, 12)
+        nc_l.setSpacing(10)
+
+        lbl_ports = QLabel("NETWORK PORTS & TOOLS")
+        lbl_ports.setStyleSheet(f"color: {c['muted']}; font-size: 10px; font-weight: bold; letter-spacing: 0.6px; border: none;")
+        nc_l.addWidget(lbl_ports)
+
+        port_grid = QGridLayout()
+        port_grid.setSpacing(8)
+        port_grid.addWidget(QLabel("Speaker TCP Port:"), 0, 0)
+        port_grid.addWidget(self.port_spin, 0, 1)
+        port_grid.addWidget(QLabel("Microphone TCP Port:"), 1, 0)
+        port_grid.addWidget(self.mic_port_spin, 1, 1)
+        nc_l.addLayout(port_grid)
+
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(8)
+        btn_copy_cmd = QPushButton("📋 Copy ADB Forward")
+        btn_copy_cmd.setFixedHeight(32)
+        btn_copy_cmd.setStyleSheet(self._studio_btn_style())
+        btn_copy_cmd.clicked.connect(self._copy_forward_command)
+        tools_row.addWidget(btn_copy_cmd)
+
+        btn_guide = QPushButton("📖 Wireless Guide")
+        btn_guide.setFixedHeight(32)
+        btn_guide.setStyleSheet(self._studio_btn_style())
+        btn_guide.clicked.connect(self._open_wireless_guide)
+        tools_row.addWidget(btn_guide)
+        nc_l.addLayout(tools_row)
+
+        st_l.addWidget(net_card)
+        st_l.addStretch()
+
+        self.main_tabs.addTab(settings_tab, "⚙  Settings")
+
+        root_layout.addWidget(self.main_tabs, 1)
 
         # Initialize view state for the default mode
         self._set_mode(MODE_SPEAKER)
 
+    @staticmethod
+    def _studio_btn_style(accent: bool = False) -> str:
+        c = STUDIO
+        if accent:
+            return (
+                f"QPushButton {{ background-color: {c['primary_container']}; color: {c['on_primary_container']}; "
+                f"border: 1px solid {c['primary']}; border-radius: 8px; padding: 0 12px; font-size: 12px; font-weight: 700; }}"
+                f"QPushButton:hover {{ background-color: {c['primary']}; color: {c['on_primary']}; }}"
+            )
+        return (
+            f"QPushButton {{ background-color: {c['surface_container_high']}; color: {c['on_surface']}; "
+            f"border: 1px solid {c['outline_variant']}; border-radius: 8px; padding: 0 12px; font-size: 12px; font-weight: 600; }}"
+            f"QPushButton:hover {{ background-color: {c['surface_container_highest']}; border-color: {c['outline']}; }}"
+        )
+
+    def _populate_audio_sources(self):
+        self.source_combo.clear()
+        devs = list_audio_devices("auto")
+        if not devs:
+            self.source_combo.addItem("Default Audio Loopback", "")
+            return
+        for d in devs:
+            if "sonopipe" in d.id.lower():
+                continue
+            self.source_combo.addItem(d.name, d.id)
+
+    def _set_latency_preset(self, frames: int):
+        self._on_preset_changed(frames)
+        self.btn_p10.setChecked(frames == 480)
+        self.btn_p20.setChecked(frames == 960)
+        self.btn_p40.setChecked(frames == 1920)
+
     def _apply_theme(self):
-        c = MD3
+        c = STUDIO
         self.setStyleSheet(
-            md3_base_stylesheet()
+            studio_base_stylesheet()
             + f"""
             QPushButton[checkable="true"] {{
                 background-color: transparent;
                 color: {c['on_surface_variant']};
                 border: none;
-                border-radius: 16px;
+                border-radius: 7px;
             }}
             QPushButton[checkable="true"]:hover {{
                 background-color: {c['surface_container_high']};
             }}
             QPushButton[checkable="true"]:checked {{
-                background-color: {c['secondary_container']};
-                color: {c['on_secondary_container']};
+                background-color: {c['primary_container']};
+                color: {c['on_primary_container']};
+                border: 1px solid {c['primary']};
             }}
             QSlider::groove:horizontal {{
-                height: 6px;
+                height: 5px;
                 background: {c['surface_container_highest']};
-                border-radius: 3px;
+                border-radius: 2px;
             }}
             QSlider::sub-page:horizontal {{
                 background: {c['primary']};
-                border-radius: 3px;
+                border-radius: 2px;
             }}
             QSlider::handle:horizontal {{
-                background: {c['primary']};
-                border: 2px solid {c['on_primary']};
-                width: 16px;
-                height: 16px;
-                margin-top: -6px;
-                margin-bottom: -6px;
-                border-radius: 9px;
+                background: {c['on_surface']};
+                border: 2px solid {c['primary']};
+                width: 14px;
+                height: 14px;
+                margin-top: -5px;
+                margin-bottom: -5px;
+                border-radius: 8px;
             }}
             """
         )
 
-    def _build_md3_menu(self):
-        self.md3_menu = QMenu(self)
-        act_wifi = self.md3_menu.addAction("📶  Wi-Fi Devices & Pairing")
-        act_wifi.triggered.connect(self._open_wifi_dialog)
-
-        act_find = self.md3_menu.addAction("⚡  Auto-Find Phone (mDNS)")
-        act_find.triggered.connect(self._auto_find_and_connect)
-
-        act_usb = self.md3_menu.addAction("🔌  Switch USB → Wi-Fi")
-        act_usb.triggered.connect(self._auto_switch_usb_to_wifi)
-
-        self.md3_menu.addSeparator()
-
-        act_settings = self.md3_menu.addAction("⚙  Audio & Advanced Settings")
-        act_settings.triggered.connect(self._open_settings_dialog)
-
-        act_apk = self.md3_menu.addAction("📲  Install Companion APK")
-        act_apk.triggered.connect(self._on_install_apk_clicked)
-
-        act_guide = self.md3_menu.addAction("📖  Wireless Setup Guide")
-        act_guide.triggered.connect(self._open_wireless_guide)
-
-        self.md3_menu.addSeparator()
-
-        act_quit = self.md3_menu.addAction("✕  Quit Sonopipe")
-        act_quit.triggered.connect(self._quit_app)
-
-    def _show_md3_menu(self):
-        pos = self.btn_menu.mapToGlobal(self.btn_menu.rect().bottomRight())
-        pos.setX(pos.x() - self.md3_menu.sizeHint().width())
-        pos.setY(pos.y() + 6)
-        self.md3_menu.exec(pos)
-
     def _open_wifi_dialog(self):
-        dlg = WifiConnectDialog(self)
-        dlg.exec()
-        self.refresh_devices()
+        self.main_tabs.setCurrentIndex(1)
 
     def _set_mode(self, mode: str):
         self.current_mode = mode
@@ -686,6 +852,7 @@ class MainWindow(QMainWindow):
             self.lbl_device_status.setText("Install android-tools or check PATH")
             self.status_dot.setStyleSheet(f"color: {c['error']};")
             self._refresh_quick_wifi_bar()
+            self._refresh_saved_tab()
             return
 
         devices = self.adb.list_devices()
@@ -694,10 +861,13 @@ class MainWindow(QMainWindow):
             self.lbl_device_status.setText("Plug in USB, click ⚡ Auto, or tap a saved Wi-Fi chip")
             self.status_dot.setStyleSheet(f"color: {c['muted']};")
             self._refresh_quick_wifi_bar()
+            self._refresh_saved_tab()
             return
 
         active_count = 0
-        select_idx = 0
+        select_idx = -1
+        first_usb_idx = -1
+        first_active_idx = -1
         for idx, dev in enumerate(devices):
             is_wifi = ":" in dev.serial
             tag = " [Wi-Fi]" if is_wifi else " [USB]"
@@ -709,6 +879,10 @@ class MainWindow(QMainWindow):
                 select_idx = idx
             if dev.state == "device":
                 active_count += 1
+                if first_active_idx == -1:
+                    first_active_idx = idx
+                if not is_wifi and first_usb_idx == -1:
+                    first_usb_idx = idx
                 # Automatically remember any connected Wi-Fi device
                 if is_wifi:
                     host, p_str = dev.serial.rsplit(":", 1)
@@ -718,14 +892,18 @@ class MainWindow(QMainWindow):
                         port = 5555
                     self.wifi_store.save_device(host, port, model=dev.model)
 
+        if select_idx == -1:
+            if first_usb_idx != -1:
+                select_idx = first_usb_idx
+            elif first_active_idx != -1:
+                select_idx = first_active_idx
+            else:
+                select_idx = 0
+
+        self.device_combo.blockSignals(True)
         self.device_combo.setCurrentIndex(select_idx)
-        selected_serial = self.device_combo.currentData() or ""
-        if ":" in selected_serial:
-            self.lbl_device_status.setText(f"Connected wirelessly via Wi-Fi ({selected_serial})")
-        elif selected_serial:
-            self.lbl_device_status.setText(f"Connected via USB cable ({selected_serial})")
-        else:
-            self.lbl_device_status.setText(f"Detected {len(devices)} device(s)")
+        self.device_combo.blockSignals(False)
+        self._update_device_status_label(len(devices))
 
         if active_count > 0:
             self.status_dot.setStyleSheet(
@@ -735,6 +913,122 @@ class MainWindow(QMainWindow):
             self.status_dot.setStyleSheet(f"color: {c['warning']};")
 
         self._refresh_quick_wifi_bar()
+        self._refresh_saved_tab()
+
+    def _refresh_saved_tab(self):
+        """Render remembered Wi-Fi device cards inside the Connection tab."""
+        c = STUDIO
+        while self.saved_tab_layout.count():
+            item = self.saved_tab_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        active_serials = {
+            self.device_combo.itemData(i)
+            for i in range(self.device_combo.count())
+            if self.device_combo.itemData(i)
+        }
+        saved = self.wifi_store.list_devices()
+        if not saved:
+            lbl = QLabel("No remembered Wi-Fi devices yet.")
+            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet(f"color: {c['muted']}; font-size: 12px; padding: 16px;")
+            self.saved_tab_layout.addWidget(lbl)
+            self.saved_tab_layout.addStretch()
+            return
+
+        for dev in saved:
+            host = dev["host"]
+            port = int(dev.get("port", 5555))
+            serial = f"{host}:{port}"
+            model = dev.get("model") or "Android Wi-Fi"
+            auto_conn = bool(dev.get("auto_connect", True))
+            is_connected = serial in active_serials
+
+            card = QFrame()
+            card.setStyleSheet(
+                f"background-color: {c['surface_container']}; "
+                f"border: 1px solid {c['primary'] if is_connected else c['outline_variant']}; "
+                "border-radius: 10px;"
+            )
+            row = QHBoxLayout(card)
+            row.setContentsMargins(12, 8, 10, 8)
+            row.setSpacing(8)
+
+            info_col = QVBoxLayout()
+            info_col.setSpacing(1)
+            name_lbl = QLabel(f"{model}  {'●' if is_connected else ''}")
+            name_lbl.setStyleSheet(
+                f"color: {c['success'] if is_connected else c['on_surface']}; "
+                "font-weight: 700; font-size: 12px; border: none;"
+            )
+            info_col.addWidget(name_lbl)
+
+            addr_lbl = QLabel(serial)
+            addr_lbl.setStyleSheet(f"color: {c['muted']}; font-family: {c['font_mono']}; font-size: 11px; border: none;")
+            info_col.addWidget(addr_lbl)
+            row.addLayout(info_col, 1)
+
+            btn_auto = QPushButton("Auto" if auto_conn else "Manual")
+            btn_auto.setCheckable(True)
+            btn_auto.setChecked(auto_conn)
+            btn_auto.setFixedHeight(26)
+            btn_auto.setStyleSheet(
+                f"QPushButton {{ background-color: {c['surface_container_high']}; color: {c['muted']}; "
+                f"border: 1px solid {c['outline_variant']}; border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; }}"
+                f"QPushButton:checked {{ background-color: {c['primary_container']}; color: {c['on_primary_container']}; border-color: {c['primary']}; }}"
+            )
+            btn_auto.clicked.connect(lambda checked, s=serial: self._toggle_saved_auto(s, checked))
+            row.addWidget(btn_auto)
+
+            btn_act = QPushButton("Disconnect" if is_connected else "Connect")
+            btn_act.setFixedHeight(26)
+            btn_act.setStyleSheet(self._studio_btn_style(accent=not is_connected))
+            if is_connected:
+                btn_act.clicked.connect(lambda _, s=serial: self._disconnect_wifi_target(s))
+            else:
+                btn_act.clicked.connect(lambda _, h=host, p=port: self._quick_connect_saved(h, p))
+            row.addWidget(btn_act)
+
+            btn_del = QPushButton("✕")
+            btn_del.setFixedSize(26, 26)
+            btn_del.setToolTip("Forget device")
+            btn_del.setStyleSheet(
+                f"QPushButton {{ background: transparent; color: {c['muted']}; border: none; border-radius: 6px; }}"
+                f"QPushButton:hover {{ background-color: {c['error_container']}; color: {c['on_error_container']}; }}"
+            )
+            btn_del.clicked.connect(lambda _, s=serial: self._forget_saved_device(s))
+            row.addWidget(btn_del)
+
+            self.saved_tab_layout.addWidget(card)
+
+        self.saved_tab_layout.addStretch()
+
+    def _toggle_saved_auto(self, serial: str, enabled: bool):
+        self.wifi_store.set_auto_connect(serial, enabled)
+        self._refresh_saved_tab()
+
+    def _forget_saved_device(self, serial: str):
+        self.wifi_store.remove_device(serial)
+        self._refresh_quick_wifi_bar()
+        self._refresh_saved_tab()
+
+    def _disconnect_wifi_target(self, serial: str):
+        self.adb.disconnect_wireless(serial)
+        self.refresh_devices()
+
+    def _on_device_selection_changed(self, _index: int):
+        self._update_device_status_label()
+
+    def _update_device_status_label(self, total_devices: Optional[int] = None):
+        selected_serial = self.device_combo.currentData() or ""
+        if ":" in selected_serial:
+            self.lbl_device_status.setText(f"Connected wirelessly via Wi-Fi ({selected_serial})")
+        elif selected_serial:
+            self.lbl_device_status.setText(f"Connected via USB cable ({selected_serial})")
+        elif total_devices is not None:
+            self.lbl_device_status.setText(f"Detected {total_devices} device(s)")
 
     def _refresh_quick_wifi_bar(self):
         """Show 1-click MD3 chips for remembered Wi-Fi devices not currently connected."""
@@ -800,9 +1094,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Connection Failed", f"Could not connect to {host}:{port}:\n\n{msg}")
 
     def _auto_reconnect_saved_wifi(self):
-        """Silently reconnect to remembered auto-connect Wi-Fi devices on startup."""
+        """Silently reconnect to remembered auto-connect Wi-Fi devices on startup (only if no device is connected)."""
         devices = self.adb.list_devices()
-        if any(":" in d.serial and d.state == "device" for d in devices):
+        if any(d.state == "device" for d in devices):
             return
         candidates = self.wifi_store.get_auto_connect_devices()
         if not candidates:
@@ -813,6 +1107,11 @@ class MainWindow(QMainWindow):
         self._auto_reconn_worker.start()
 
     def _on_auto_reconnect_finished(self, connected_serial: str):
+        devices = self.adb.list_devices()
+        usb_dev = next((d for d in devices if ":" not in d.serial and d.state == "device"), None)
+        if usb_dev:
+            self.refresh_devices(select_serial=usb_dev.serial)
+            return
         if connected_serial:
             host, p_str = connected_serial.rsplit(":", 1)
             self.wifi_ip_input.setText(host)
@@ -820,6 +1119,23 @@ class MainWindow(QMainWindow):
             self.refresh_devices(select_serial=connected_serial)
         else:
             self.refresh_devices()
+
+    def _switch_to_usb_mode(self):
+        """Disconnect wireless ADB sessions and select the wired USB device."""
+        devices = self.adb.list_devices()
+        usb_devs = [d for d in devices if ":" not in d.serial and d.state == "device"]
+        if not usb_devs:
+            QMessageBox.information(
+                self,
+                "USB (Wired Mode)",
+                "Подключите телефон к ПК по USB-кабелю с включённой отладкой по USB и нажмите ↻.",
+            )
+            self.refresh_devices()
+            return
+        for d in devices:
+            if ":" in d.serial:
+                self.adb.disconnect_wireless(d.serial)
+        self.refresh_devices(select_serial=usb_devs[0].serial)
 
     def _auto_find_and_connect(self):
         """Discovers phone on Wi-Fi via mDNS in the background and connects immediately."""
@@ -978,12 +1294,12 @@ class MainWindow(QMainWindow):
 
         self._save_settings()
 
-        c = MD3
+        c = STUDIO
         self.btn_toggle.setText("■   STOP STREAMING")
         self.btn_toggle.setStyleSheet(
             f"QPushButton {{ background-color: {c['error_container']}; color: {c['on_error_container']}; "
-            "border-radius: 24px; border: none; font-weight: bold; letter-spacing: 0.4px; }}"
-            f"QPushButton:hover {{ background-color: {c['error']}; color: {c['error_container']}; }}"
+            f"border-radius: 10px; border: 1px solid {c['error']}; font-weight: bold; letter-spacing: 0.4px; }}"
+            f"QPushButton:hover {{ background-color: {c['error']}; color: #FFFFFF; }}"
         )
         self.status_dot.setStyleSheet(f"color: {c['success']};")
 
@@ -1007,11 +1323,11 @@ class MainWindow(QMainWindow):
         self.spk_meter.set_levels(0.0, 0.0, 0.0, 0.0)
         self.mic_meter.set_levels(0.0, 0.0, 0.0, 0.0)
 
-        c = MD3
+        c = STUDIO
         self.btn_toggle.setStyleSheet(
             f"QPushButton {{ background-color: {c['primary']}; color: {c['on_primary']}; "
-            "border-radius: 24px; border: none; font-weight: bold; letter-spacing: 0.4px; }}"
-            f"QPushButton:hover {{ background-color: {c['on_primary_container']}; }}"
+            "border-radius: 10px; border: none; font-weight: bold; letter-spacing: 0.4px; }}"
+            f"QPushButton:hover {{ background-color: #38BDF8; }}"
         )
         self._set_mode(self.current_mode)
         self.status_dot.setStyleSheet(f"color: {c['primary']};")
@@ -1288,6 +1604,7 @@ class MainWindow(QMainWindow):
 
         frames = int(self.settings.value("chunk_frames", 960))
         self.chunk_frames = frames
+        self._set_latency_preset(frames)
 
         ip = str(self.settings.value("wifi_ip", ""))
         if ip:
